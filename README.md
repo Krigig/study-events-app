@@ -3,7 +3,7 @@
 Учебный REST API для управления событиями на **ASP.NET Core Web API (.NET 9)**.
 
 События и брони хранятся в PostgreSQL. Схемой управляют миграции EF Core:
-при запуске приложение вызывает `Database.Migrate()`. Бизнес-логика находится
+при запуске приложение вызывает `Database.MigrateAsync()`. Бизнес-логика находится
 в `EventService` и `BookingService`, доступ к данным — в `EventRepository`
 и `BookingRepository`. Контекст, репозитории и сервисы зарегистрированы как scoped.
 
@@ -19,7 +19,7 @@
 docker run -d --name eventapi-postgres --restart unless-stopped -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=eventapi -p 5432:5432 -v eventapi_pgdata:/var/lib/postgresql/data postgres:16-alpine
 ```
 
-Строка `ConnectionStrings:DefaultConnection` в `WebApi/appsettings.json`:
+Строка `ConnectionStrings:DefaultConnection` в `WebApi.Presentation/appsettings.json`:
 
 ```text
 Host=localhost;Port=5432;Database=eventapi;Username=postgres;Password=postgres
@@ -30,11 +30,11 @@ Host=localhost;Port=5432;Database=eventapi;Username=postgres;Password=postgres
 ```bash
 # из корня репозитория
 dotnet tool restore
-dotnet build WebApi/WebApi.sln
-dotnet run --project WebApi
+dotnet build
+dotnet run --project WebApi.Presentation
 
-# или из папки WebApi
-cd WebApi
+# или из папки веб-проекта
+cd WebApi.Presentation
 dotnet run
 ```
 
@@ -50,7 +50,7 @@ dotnet run
 Начальная миграция `InitialCreate` создаёт таблицы `events`, `bookings`,
 первичные ключи, индекс `bookings.event_id` и внешний ключ
 `bookings.event_id → events.id` с `ON DELETE CASCADE`. Столбцы именуются в `snake_case`.
-Миграции находятся в `WebApi/DataAccess/Migrations` и хранятся в Git.
+Миграции находятся в `WebApi.Infrastructure/DataAccess/Migrations` и хранятся в Git.
 
 Из корня репозитория:
 
@@ -59,29 +59,19 @@ dotnet run
 dotnet tool restore
 
 # После изменения модели создать следующую миграцию (InitialCreate уже включена)
-dotnet ef migrations add DescribeYourChange --project WebApi --startup-project WebApi --output-dir DataAccess/Migrations
+dotnet ef migrations add DescribeYourChange --project WebApi.Infrastructure --startup-project WebApi.Presentation --output-dir DataAccess/Migrations
 
 # Применить миграции вручную, без запуска API
-dotnet ef database update --project WebApi --startup-project WebApi
+dotnet ef database update --project WebApi.Infrastructure --startup-project WebApi.Presentation
 
 # Показать миграции
-dotnet ef migrations list --project WebApi --startup-project WebApi
+dotnet ef migrations list --project WebApi.Infrastructure --startup-project WebApi.Presentation
 ```
 
-Обычный `dotnet run --project WebApi` также применяет миграции автоматически
+Обычный `dotnet run --project WebApi.Presentation` также применяет миграции автоматически
 до запуска фонового сервиса и обработки HTTP-запросов. При повторном запуске
 уже применённые миграции не выполняются повторно.
 
-База спринта 5, созданная через `EnsureCreated()`, не содержит истории миграций.
-Для перехода на спринт 6 остановите API и удалите именно учебную базу `eventapi`
-(все данные в ней будут потеряны):
-
-```bash
-docker exec eventapi-postgres dropdb -U postgres --if-exists --force eventapi
-dotnet run --project WebApi
-```
-
-Приложение создаст базу и схему миграциями. `EnsureCreated()` не используется.
 Даты в запросах передавайте в UTC, например `2026-12-01T10:00:00Z`.
 
 ## Модель события
@@ -207,8 +197,9 @@ curl -X POST http://localhost:5194/events \
 и сообщением `No available seats for this event`. Резервирование места и
 создание брони выполняются в одной критической секции.
 
-`BookingService` использует общий статический `SemaphoreSlim`: внутри него
-сервис получает событие через репозиторий, резервирует место и добавляет бронь.
+`BookingService` использует порт `IWriteLock` из Application. Его singleton-реализация
+в Infrastructure использует `SemaphoreSlim`. Внутри блокировки сервис получает
+событие через репозиторий, резервирует место и добавляет бронь.
 Оба репозитория одного scope используют один `AppDbContext`, поэтому один
 `SaveChangesAsync()` атомарно сохраняет бронь и изменение числа мест.
 При ошибке сохранения изменения откатываются PostgreSQL, а неудавшиеся
@@ -218,11 +209,11 @@ curl -X POST http://localhost:5194/events \
 
 Фоновый сервис запускает обработку пакета через `Task.WhenAll`. Двухсекундная
 задержка каждой брони проходит параллельно. `IServiceScopeFactory` создаёт
-scope для чтения Pending-id и отдельный scope с репозиториями для каждой задачи.
+scope для чтения Pending-id и отдельный scope с `IBookingProcessingService` для каждой задачи.
 Обычное подтверждение выполняется параллельно; общий семафор используется
 только при возврате места после ошибки.
 
-Зарегистрированный через `AddHostedService` фоновый сервис:
+Зарегистрированный через `AddHostedService` фоновый адаптер вызывает сценарии Application:
 
 1. получает снимок броней в статусе `Pending`;
 2. запускает их обработку параллельно: каждая бронь ждёт две секунды, имитируя обращение к внешней системе;
@@ -408,7 +399,7 @@ PostgreSQL через `Testcontainers.PostgreSql`: CRUD, все сочетани
 ```bash
 # из корня репозитория
 # Все тесты, включая интеграционные (Docker обязателен)
-dotnet test WebApi/WebApi.sln
+dotnet test
 
 # Только юнит-тесты (Docker не нужен)
 dotnet test WebApi.Tests/WebApi.Tests.csproj
@@ -419,30 +410,63 @@ dotnet test WebApi.IntegrationTests/WebApi.IntegrationTests.csproj
 
 ## Структура проекта
 
-```
-WebApi/
-├── Controllers/                    # Эндпоинты событий и броней
-├── Services/
-│   ├── EventService.cs             # Бизнес-логика событий
-│   ├── BookingService.cs           # Логика создания и подтверждения броней
-│   └── BookingProcessingBackgroundService.cs # Параллельная обработка броней
-├── Interfaces/                     # Контракты сервисов
-├── DataAccess/
-│   ├── AppDbContext.cs             # Контекст EF Core
-│   ├── Configurations/             # Fluent API
-│   ├── Repositories/               # Интерфейсы и реализации репозиториев
-│   └── Migrations/                 # InitialCreate и snapshot модели
-├── Middleware/GlobalExceptionHandlingMiddleware.cs  # Глобальная обработка ошибок
-├── Exceptions/NotFoundException.cs # 404 при отсутствии ресурса
-└── Models/                         # Доменная модель и DTO
-    ├── Event.cs, Booking.cs        # Доменные модели
-    ├── EventRequest.cs             # DTO обновления события
-    ├── CreateEventRequest.cs       # DTO создания с количеством мест
-    ├── EventResponse.cs            # DTO ответа события
-    ├── BookingResponse.cs          # DTO ответа брони
-    └── PaginatedResult.cs          # Обёртка пагинации
+В solution четыре отдельных проекта приложения и два тестовых проекта:
 
-WebApi.Tests/                       # Юнит-тесты (xUnit)
-WebApi.IntegrationTests/            # Репозитории + PostgreSQL Testcontainers
-dotnet-tools.json                   # Локальный dotnet-ef 9
-```
+| Проект | Ответственность | Ссылки на проекты |
+|---|---|---|
+| WebApi.Domain | Event, Booking, BookingStatus, доменные исключения, правила мест и статусов | Нет |
+| WebApi.Application | Сервисы/use cases, DTO, валидация пагинации, интерфейсы репозиториев и IWriteLock | Domain |
+| WebApi.Infrastructure | EF Core, DbContext, конфигурации, миграции, репозитории, WriteLock, фоновый адаптер | Application, Domain |
+| WebApi.Presentation | Контроллеры, ProblemDetails, Swagger, Program.cs и composition root | Application, Infrastructure |
+
+Application не ссылается на Infrastructure и не использует EF Core или ASP.NET Core.
+Domain не имеет PackageReference и ProjectReference. DTO сохраняют стандартную
+валидацию DataAnnotations; MVC запускает её при получении HTTP-запроса.
+
+Регистрация выполняется из Program.cs через AddApplicationServices и
+AddInfrastructureServices. Последний принимает настройку DbContext, регистрирует
+scoped репозитории, singleton IWriteLock и hosted service. Перед запуском
+HTTP и фоновой обработки вызывается ApplyInfrastructureMigrationsAsync.
+
+Бизнес-правила фоновой обработки находятся в BookingProcessingService слоя
+Application. Infrastructure управляет таймером, параллельными задачами,
+логированием и отдельными DI scopes, вызывая IBookingProcessingService.
+
+~~~text
+WebApi.sln
+WebApi.Domain/
+  Entities/                  # Сущности и BookingStatus
+  Exceptions/                # NotFoundException, NoAvailableSeatsException
+WebApi.Application/
+  Interfaces/                # Контракты сценариев
+  Services/                  # EventService, BookingService, BookingProcessingService
+  Ports/                     # IEventRepository, IBookingRepository, IWriteLock
+  Models/                    # DTO и PaginatedResult
+  Exceptions/                # Ошибки сценариев Application
+  DependencyInjection.cs
+WebApi.Infrastructure/
+  DataAccess/                # DbContext, репозитории, конфигурации, миграции, WriteLock
+  BackgroundServices/        # Технический адаптер фоновой обработки
+  DependencyInjection.cs
+WebApi.Presentation/
+  Controllers/
+  Middleware/
+  Program.cs                 # Composition root
+  appsettings.json
+WebApi.Tests/                # Domain/Application + EF InMemory и фоновый адаптер
+WebApi.IntegrationTests/     # Репозитории и сервисы + PostgreSQL Testcontainers
+dotnet-tools.json            # Локальный dotnet-ef 9
+~~~
+
+Оба тестовых проекта ссылаются на Domain, Application и Infrastructure,
+без ссылки на Presentation.
+
+При переносе сохранены SQL-схема и идентификатор InitialCreate. Существующая
+база с этой миграцией продолжает работать без удаления данных и повторного
+создания таблиц. Для проверки согласованности модели:
+
+~~~bash
+dotnet ef migrations has-pending-model-changes --project WebApi.Infrastructure --startup-project WebApi.Presentation
+~~~
+
+Исходный публичный репозиторий: <https://github.com/Krigig/study-events-app>.

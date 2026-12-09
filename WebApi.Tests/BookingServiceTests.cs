@@ -1,7 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
-using WebApi.Exceptions;
-using WebApi.Interfaces;
-using WebApi.Models;
+using WebApi.Application.Interfaces;
+using WebApi.Application.Models;
+using WebApi.Domain.Entities;
+using WebApi.Domain.Exceptions;
 
 namespace WebApi.Tests;
 

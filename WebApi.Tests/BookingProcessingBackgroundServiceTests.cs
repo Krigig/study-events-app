@@ -1,9 +1,10 @@
 using System.Collections.Concurrent;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using WebApi.Models;
-using WebApi.Services;
+using WebApi.Application.Models;
+using WebApi.Domain.Entities;
+using WebApi.Infrastructure.BackgroundServices;
 
 namespace WebApi.Tests;
 

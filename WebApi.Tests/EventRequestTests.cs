@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using WebApi.Models;
+using WebApi.Application.Models;
+using WebApi.Domain.Entities;
 
 namespace WebApi.Tests;
 
