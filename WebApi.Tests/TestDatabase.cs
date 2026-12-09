@@ -1,12 +1,12 @@
 using System.Collections.Concurrent;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using WebApi.DataAccess;
-using WebApi.DataAccess.Repositories;
-using WebApi.Interfaces;
-using WebApi.Models;
-using WebApi.Services;
+using WebApi.Application.Interfaces;
+using WebApi.Application;
+using WebApi.Domain.Entities;
+using WebApi.Infrastructure.DataAccess;
+using WebApi.Infrastructure;
 
 namespace WebApi.Tests;
 
@@ -19,7 +19,8 @@ internal sealed class TestDatabase : IDisposable
     {
         var databaseName = Guid.NewGuid().ToString();
         var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options =>
+        services.AddLogging();
+        services.AddInfrastructureServices(options =>
         {
             options.UseInMemoryDatabase(databaseName);
             if (interceptor is not null)
@@ -27,10 +28,7 @@ internal sealed class TestDatabase : IDisposable
                 options.AddInterceptors(interceptor);
             }
         });
-        services.AddScoped<IEventService, EventService>();
-        services.AddScoped<IBookingService, BookingService>();
-        services.AddScoped<IEventRepository, EventRepository>();
-        services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddApplicationServices();
         _provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = true,

@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
-using WebApi.DataAccess;
-using WebApi.DataAccess.Repositories;
-using WebApi.Interfaces;
-using WebApi.Services;
+using WebApi.Application;
+using WebApi.Infrastructure.DataAccess;
+using WebApi.Infrastructure;
 
 namespace WebApi.IntegrationTests;
 
@@ -25,11 +24,9 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
     internal ServiceProvider CreateServiceProvider()
     {
         var services = new ServiceCollection();
-        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(_container.GetConnectionString()));
-        services.AddScoped<IEventRepository, EventRepository>();
-        services.AddScoped<IBookingRepository, BookingRepository>();
-        services.AddScoped<IEventService, EventService>();
-        services.AddScoped<IBookingService, BookingService>();
+        services.AddLogging();
+        services.AddInfrastructureServices(options => options.UseNpgsql(_container.GetConnectionString()));
+        services.AddApplicationServices();
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = true,

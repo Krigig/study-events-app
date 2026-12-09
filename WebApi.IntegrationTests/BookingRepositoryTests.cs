@@ -1,11 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using WebApi.DataAccess;
-using WebApi.DataAccess.Repositories;
-using WebApi.Exceptions;
-using WebApi.Interfaces;
-using WebApi.Models;
+using WebApi.Application.Interfaces;
+using WebApi.Application.Ports;
+using WebApi.Domain.Entities;
+using WebApi.Domain.Exceptions;
+using WebApi.Infrastructure.DataAccess;
 
 namespace WebApi.IntegrationTests;
 

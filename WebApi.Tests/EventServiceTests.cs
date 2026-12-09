@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
-using WebApi.Exceptions;
-using WebApi.Interfaces;
-using WebApi.Models;
+using WebApi.Application.Exceptions;
+using WebApi.Application.Interfaces;
+using WebApi.Application.Models;
+using WebApi.Domain.Entities;
+using WebApi.Domain.Exceptions;
 
 namespace WebApi.Tests;
 
@@ -11,6 +13,17 @@ namespace WebApi.Tests;
 /// </summary>
 public class EventServiceTests : IDisposable
 {
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(-1, 10)]
+    [InlineData(1, 0)]
+    [InlineData(1, 101)]
+    public async Task GetAll_WithInvalidPagination_ShouldRejectInApplication(int page, int pageSize)
+    {
+        await Assert.ThrowsAsync<InvalidPaginationException>(() =>
+            _database.CreateEventService().GetAllAsync(null, null, null, page, pageSize));
+    }
+
     private readonly TestDatabase _database = new();
     public void Dispose() => _database.Dispose();
 

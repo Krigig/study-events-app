@@ -1,4 +1,4 @@
-using WebApi.Models;
+using WebApi.Domain.Entities;
 
 namespace WebApi.Tests;
 
